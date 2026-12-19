@@ -1,0 +1,82 @@
+# .github/workflows/release.yml
+# Runs when a version tag like v1.0.0 is pushed.
+# Steps: verify signed tag -> build -> SHA256SUMS -> sign it -> publish release
+
+name: Signed Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write   # needed to create the GitHub Release
+
+env:
+  # Fingerprint of the ONLY key we trust to sign release tags (Adam Do's key).
+  TRUSTED_FPR: A052849A4EAEDDE5E026000D2B9A34F0D55C9B2A
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Get the code at the tagged commit, with full history and tags
+      - name: Check out tagged commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # actions/checkout can drop the tag's signature, so re-fetch the real tag
+      - name: Fetch signed tag
+        run: git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+
+      # ---- 3a: Verify the tag signature with the trusted public key ----
+      - name: Verify tag signature
+        run: |
+          gpg --batch --import release-public-key.asc
+          git verify-tag --raw "$GITHUB_REF_NAME" 2> verify.txt || { cat verify.txt; echo "Tag signature is invalid or missing"; exit 1; }
+          cat verify.txt
+          # Make sure it was signed by OUR key, not just any valid key
+          grep -q "VALIDSIG.*${TRUSTED_FPR}" verify.txt || { echo "Tag was not signed by the trusted key"; exit 1; }
+          echo "Tag $GITHUB_REF_NAME verified: signed by $TRUSTED_FPR"
+
+      # ---- 3b: Build the release artifact from the tagged commit ----
+      - name: Build
+        run: |
+          mkdir dist
+          g++ -O2 -o dist/hello hello.cpp
+          ./dist/hello
+
+      # ---- 3c: Create the checksum file ----
+      - name: Create SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum hello > SHA256SUMS
+          cat SHA256SUMS
+
+      # ---- 3d: Sign SHA256SUMS (ASCII-armored, detached) ----
+      # Private key + passphrase come from GitHub Secrets, never from the repo.
+      - name: Sign SHA256SUMS
+        working-directory: dist
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+          echo "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --local-user "$TRUSTED_FPR" \
+            --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
+          # Self-test: the files we are about to publish must verify
+          gpg --verify SHA256SUMS.asc SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      # ---- 3e: Publish the GitHub Release with the 3 files ----
+      - name: Publish release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" hello SHA256SUMS SHA256SUMS.asc \
+            --title "Release $GITHUB_REF_NAME" \
+            --notes "Verify: gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum -c SHA256SUMS"
