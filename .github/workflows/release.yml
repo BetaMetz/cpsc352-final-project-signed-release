@@ -23,7 +23,7 @@ jobs:
     steps:
       # Get the code at the tagged commit, with full history and tags
       - name: Check out tagged commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
