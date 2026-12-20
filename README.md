@@ -11,7 +11,7 @@ A secure GitHub release workflow. A developer signs a release tag with GPG, and 
 |---|---|
 | **Adam Do** | Set up the repository and signing key, pushed the signed v1.0.0 tag, wrote a report section 1-4 |
 | **Rene Acosta** | TODO |
-| **Nyan Lin Htet** | TODO |
+| **Nyan Lin Htet** | Created the slides and video presentation explaining the GitHub Actions release workflow. Reran the GPG and SHA-256 checks for `v1.0.0` and demonstrated that adding one byte to `hello` caused checksum verification to fail. |
 | **Kosoknarith Mey** | Wrote the release workflow, ran all workflow and verification tests, wrote report sections 3–6 |
 
 ## Repository Contents
